@@ -38,6 +38,7 @@ We would be grateful if you could give us feedback on bugs and new feature reque
 
 ## Documentation
 Documentation for this software can be found at [Wiki](https://github.com/sony/flutter-embedded-linux/wiki).
+See the [Flutter 3.50.0 DRM-GBM build guide](docs/flutter-3.50.0-drm-gbm.md) for instructions on building with Flutter 3.50.0.
 
 ## Supported platforms
 This embedder supports x64 and Arm64 (aarch64, ARMv8) architectures on Linux which supports either Wayland backend or DRM backend. See [Support status](https://github.com/sony/flutter-elinux/wiki/Support-status) for details.
