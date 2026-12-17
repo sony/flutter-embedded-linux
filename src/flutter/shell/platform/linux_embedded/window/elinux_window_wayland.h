@@ -93,8 +93,8 @@ class ELinuxWindowWayland : public ELinuxWindow, public WindowBindingHandler {
  private:
   struct CursorInfo {
     std::string cursor_name;
-    uint32_t serial;
-    wl_pointer* pointer;
+    uint32_t serial = 0;
+    wl_pointer* pointer = nullptr;
   };
 
   void WlRegistryHandler(wl_registry* wl_registry,
