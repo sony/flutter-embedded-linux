@@ -48,6 +48,11 @@ ELinuxEGLSurface::ELinuxEGLSurface(EGLSurface surface,
 };
 
 ELinuxEGLSurface::~ELinuxEGLSurface() {
+  for (auto& entry : existing_damage_map_) {
+    free(entry.second);
+  }
+  existing_damage_map_.clear();
+
   if (surface_ != EGL_NO_SURFACE) {
     if (eglDestroySurface(display_, surface_) != EGL_TRUE) {
       ELINUX_LOG(ERROR) << "Failed to destory surface: "
@@ -166,9 +171,23 @@ void ELinuxEGLSurface::PopulateExistingDamage(const intptr_t fbo_id,
 
   existing_damage->num_rects = 1;
 
+  // Free any previously allocated damage buffer for this FBO before overwriting.
+  auto it = existing_damage_map_.find(fbo_id);
+  if (it != existing_damage_map_.end() && it->second != nullptr) {
+    free(it->second);
+    it->second = nullptr;
+  }
+
   // Allocate the array of rectangles for the existing damage.
-  existing_damage_map_[fbo_id] = static_cast<FlutterRect*>(
+  auto* damage = static_cast<FlutterRect*>(
       malloc(sizeof(FlutterRect) * existing_damage->num_rects));
+  if (damage == nullptr) {
+    ELINUX_LOG(ERROR) << "Failed to allocate existing damage buffer.";
+    existing_damage->num_rects = 0;
+    existing_damage->damage = nullptr;
+    return;
+  }
+  existing_damage_map_[fbo_id] = damage;
 
   existing_damage_map_[fbo_id][0] = FlutterRect{
       0, 0, static_cast<double>(width_px_), static_cast<double>(height_px_)};
