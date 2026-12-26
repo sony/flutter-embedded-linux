@@ -229,10 +229,6 @@ bool NativeWindowDrmGbm::CreateCursorBuffer(const std::string& cursor_name) {
   }
 
   auto cursor_data = GetCursorData(cursor_name);
-  if (!cursor_data) {
-    ELINUX_LOG(ERROR) << "Failed to get cursor data for " << cursor_name;
-    return false;
-  }
   uint32_t buf[kCursorBufferWidth * kCursorBufferHeight] = {0};
   for (int i = 0; i < kCursorHeight; i++) {
     memcpy(buf + i * kCursorBufferWidth, cursor_data + i * kCursorWidth,

@@ -173,9 +173,9 @@ void ELinuxEGLSurface::PopulateExistingDamage(const intptr_t fbo_id,
 
   // Free any previously allocated damage buffer for this FBO before overwriting.
   auto it = existing_damage_map_.find(fbo_id);
-  if (it != existing_damage_map_.end() && it->second != nullptr) {
+  if (it != existing_damage_map_.end()) {
     free(it->second);
-    it->second = nullptr;
+    existing_damage_map_.erase(it);
   }
 
   // Allocate the array of rectangles for the existing damage.
@@ -183,8 +183,10 @@ void ELinuxEGLSurface::PopulateExistingDamage(const intptr_t fbo_id,
       malloc(sizeof(FlutterRect) * existing_damage->num_rects));
   if (damage == nullptr) {
     ELINUX_LOG(ERROR) << "Failed to allocate existing damage buffer.";
-    existing_damage->num_rects = 0;
-    existing_damage->damage = nullptr;
+    fallback_full_damage_ = FlutterRect{
+        0, 0, static_cast<double>(width_px_), static_cast<double>(height_px_)};
+    existing_damage->num_rects = 1;
+    existing_damage->damage = &fallback_full_damage_;
     return;
   }
   existing_damage_map_[fbo_id] = damage;

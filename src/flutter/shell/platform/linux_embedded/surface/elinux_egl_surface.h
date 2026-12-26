@@ -60,6 +60,9 @@ class ELinuxEGLSurface {
 
   // Keeps track of the existing damage associated with each FBO ID
   std::unordered_map<intptr_t, FlutterRect*> existing_damage_map_;
+
+  // Fallback full-surface damage rect used if heap allocation fails
+  FlutterRect fallback_full_damage_{};
 };
 
 }  // namespace flutter
