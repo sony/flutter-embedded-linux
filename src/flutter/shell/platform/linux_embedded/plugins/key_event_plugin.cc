@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iostream>
 #include <regex>
+#include <string>
 #include <unordered_map>
 
 #include "flutter/shell/platform/common/json_message_codec.h"
@@ -50,7 +51,7 @@ KeyeventPlugin::KeyeventPlugin(BinaryMessenger* messenger)
   xkb_state_ = nullptr;
 #else
   xkb_keymap_ = CreateKeymap(xkb_context_);
-  xkb_state_ = xkb_state_new(xkb_keymap_);
+  xkb_state_ = xkb_keymap_ ? xkb_state_new(xkb_keymap_) : nullptr;
 #endif
 }
 
@@ -63,14 +64,24 @@ KeyeventPlugin::~KeyeventPlugin() {
 void KeyeventPlugin::OnKeymap(uint32_t format, uint32_t fd, uint32_t size) {
   auto map_shm =
       reinterpret_cast<char*>(mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0));
-  assert(map_shm != MAP_FAILED);
+  if (map_shm == MAP_FAILED) {
+    close(fd);
+    return;
+  }
   auto xkb_keymap = xkb_keymap_new_from_string(xkb_context_, map_shm,
                                                XKB_KEYMAP_FORMAT_TEXT_V1,
                                                XKB_KEYMAP_COMPILE_NO_FLAGS);
   munmap(map_shm, size);
   close(fd);
+  if (!xkb_keymap) {
+    return;
+  }
 
   auto xkb_state = xkb_state_new(xkb_keymap);
+  if (!xkb_state) {
+    xkb_keymap_unref(xkb_keymap);
+    return;
+  }
   xkb_keymap_unref(xkb_keymap_);
   xkb_state_unref(xkb_state_);
   xkb_keymap_ = xkb_keymap;
@@ -78,21 +89,30 @@ void KeyeventPlugin::OnKeymap(uint32_t format, uint32_t fd, uint32_t size) {
 }
 
 uint32_t KeyeventPlugin::GetCodePoint(uint32_t keycode) {
+  if (!xkb_state_) {
+    return 0;
+  }
   auto sym = xkb_state_key_get_one_sym(xkb_state_, keycode + 8);
   return xkb_keysym_to_utf32(sym);
 }
 
 bool KeyeventPlugin::IsTextInputSuppressed(uint32_t code_point) {
-  if (code_point) {
-    auto ctrl_key_index =
-        xkb_keymap_mod_get_index(xkb_keymap_, XKB_MOD_NAME_CTRL);
-    auto alt_key_index =
-        xkb_keymap_mod_get_index(xkb_keymap_, XKB_MOD_NAME_ALT);
-
-    return (xkb_mods_mask_ & ((1 << ctrl_key_index) | (1 << alt_key_index))) !=
-           0;
+  if (!code_point || !xkb_keymap_) {
+    return false;
   }
-  return false;
+  auto ctrl_key_index =
+      xkb_keymap_mod_get_index(xkb_keymap_, XKB_MOD_NAME_CTRL);
+  auto alt_key_index =
+      xkb_keymap_mod_get_index(xkb_keymap_, XKB_MOD_NAME_ALT);
+
+  uint32_t mod_mask = 0;
+  if (ctrl_key_index != XKB_MOD_INVALID && ctrl_key_index < 32) {
+    mod_mask |= (1u << ctrl_key_index);
+  }
+  if (alt_key_index != XKB_MOD_INVALID && alt_key_index < 32) {
+    mod_mask |= (1u << alt_key_index);
+  }
+  return (xkb_mods_mask_ & mod_mask) != 0;
 }
 
 void KeyeventPlugin::OnKey(uint32_t keycode, bool pressed) {
@@ -111,6 +131,9 @@ void KeyeventPlugin::OnModifiers(uint32_t mods_depressed,
                                  uint32_t mods_latched,
                                  uint32_t mods_locked,
                                  uint32_t group) {
+  if (!xkb_state_) {
+    return;
+  }
   xkb_state_update_mask(xkb_state_, mods_depressed, mods_latched, mods_locked,
                         0, 0, group);
   xkb_mods_mask_ =
@@ -140,6 +163,9 @@ void KeyeventPlugin::SendKeyEvent(uint32_t keycode,
 }
 
 void KeyeventPlugin::OnModifiers(uint32_t keycode, bool pressed) {
+  if (!xkb_state_) {
+    return;
+  }
   xkb_state_update_key(xkb_state_, keycode + 8,
                        pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
   xkb_mods_mask_ =
@@ -177,13 +203,9 @@ xkb_keymap* KeyeventPlugin::CreateKeymap(xkb_context* context) {
 std::unordered_map<std::string, std::string> KeyeventPlugin::GetKeyboardConfig(
     std::string filename) {
   std::unordered_map<std::string, std::string> map;
-  char* pattern;
-  auto ret =
-      asprintf(&pattern, "^ *(%s|%s|%s|%s) *= *\"?([^\"]*)\"?", kXkbmodelKey,
-               kXkblayoutKey, kXkbvariantKey, kXkboptionsKey);
-  if (ret < 0) {
-    return map;
-  }
+  const std::string pattern = std::string("^ *(") + kXkbmodelKey + "|" +
+                              kXkblayoutKey + "|" + kXkbvariantKey + "|" +
+                              kXkboptionsKey + ") *= *\"?([^\"]*)\"?";
 
   std::regex regex(pattern);
   std::ifstream ifs(filename);
@@ -195,7 +217,6 @@ std::unordered_map<std::string, std::string> KeyeventPlugin::GetKeyboardConfig(
     }
   }
 
-  free(pattern);
   return map;
 }
 
